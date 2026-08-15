@@ -81,3 +81,27 @@ dependencyManagement {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+// ─────────────────────────────────────────────────────────────
+// OOM 재현 실험용 실행 태스크
+//   Spring Boot 플러그인이 apply false 라 bootRun 이 없으므로 JavaExec 로 직접 띄운다.
+//   ./gradlew leakLab
+// ─────────────────────────────────────────────────────────────
+tasks.register('leakLab', JavaExec) {
+    group = 'lab'
+    description = '작은 힙 + 힙덤프 옵션으로 앱을 띄운다 (OOM 재현용)'
+
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.suhyun.performancestarter.PerformanceStarterApplication'
+
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+
+    jvmArgs = [
+            '-Xmx256m',                                          // 빨리 터뜨리려고 힙을 조인다
+            '-XX:+HeapDumpOnOutOfMemoryError',                   // OOM 시 자동 덤프
+            "-XX:HeapDumpPath=${projectDir}/lab/dumps",
+            "-Xlog:gc:file=${projectDir}/lab/gc.log:time,uptime", // GC 로그
+    ]
+}
