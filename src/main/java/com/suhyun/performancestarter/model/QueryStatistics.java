@@ -2,7 +2,6 @@ package com.suhyun.performancestarter.model;
 
 import lombok.Getter;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,7 +9,10 @@ import java.util.Map;
 @Getter
 public class QueryStatistics {
     private int totalQueryCount = 0;
-    private List<String> queries = new ArrayList<>();
+    /*
+     * [삭제] private List<String> queries — SQL 원문을 전량 보관했으나 읽는 코드가 없었다.
+     * N+1 판정에 쓰는 것은 queryPatternCount 뿐이다. 과거 OOM에서 힙의 85%를 차지한 실체.
+     */
     private Map<String, Integer> queryPatternCount = new HashMap<>();
 
     private static final int DEFAULT_MIN_REPEAT_COUNT = 3;
@@ -18,7 +20,6 @@ public class QueryStatistics {
 
     public void addQuery(String sql){
         totalQueryCount++;
-        queries.add(sql);
         String pattern = extractPattern(sql);
         queryPatternCount.merge(pattern,1,Integer::sum);
     }

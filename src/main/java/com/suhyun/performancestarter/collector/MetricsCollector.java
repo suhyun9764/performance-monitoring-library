@@ -1,129 +1,68 @@
 package com.suhyun.performancestarter.collector;
 
+import com.suhyun.performancestarter.config.PerformanceMonitoringProperties;
 import com.suhyun.performancestarter.dto.PerformanceMetric;
 import com.suhyun.performancestarter.model.RequestPerMetrics;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
+/**
+ * 요청별 메트릭 인메모리 저장소.
+ *
+ * <p><b>상한이 있다.</b> 예전에는 무제한이라, 예외가 한 번도 없어도 요청이 쌓이기만 하면
+ * 언젠가 터지는 <i>두 번째 OOM 경로</i>였다. 지금은 최근 {@code performance.monitoring.max-requests}
+ * 건만 유지하고 오래된 것부터 버린다.
+ *
+ * <p>[삭제] {@code metricsByMethod} — 적재만 하고 읽는 코드가 없었다(조회 API가 전부 주석 처리).
+ * "쌓기만 하고 읽지 않는 자료구조" 세 곳 중 하나.
+ */
 @Component
-@RequiredArgsConstructor
 public class MetricsCollector {
+
     private final MetricsRepository metricsRepository;
 
-    private final Map<String, RequestPerMetrics> metricsByRequest = new ConcurrentHashMap<>();
-    private final Map<String, List<PerformanceMetric>> metricsByMethod = new ConcurrentHashMap<>();
+    /** 삽입 순서 LinkedHashMap + removeEldestEntry 로 최근 N건만 유지한다. */
+    private final Map<String, RequestPerMetrics> metricsByRequest;
+
+    public MetricsCollector(MetricsRepository metricsRepository,
+                            PerformanceMonitoringProperties properties) {
+        this.metricsRepository = metricsRepository;
+        final int maxRequests = Math.max(1, properties.getMaxRequests());
+        this.metricsByRequest = Collections.synchronizedMap(
+                new LinkedHashMap<>(16, 0.75f, false) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<String, RequestPerMetrics> eldest) {
+                        return size() > maxRequests;
+                    }
+                });
+    }
 
     public void save(PerformanceMetric metric) {
-        String traceId = metric.getTraceId();
-        if(!metricsByRequest.containsKey(traceId)) metricsByRequest.put(traceId,new RequestPerMetrics(traceId));
-        metricsByRequest.get(traceId).addMetric(metric);
-        if(metric.getCalledBy()==null)
-            metricsByRequest.get(traceId).calculate();
+        RequestPerMetrics request;
+        synchronized (metricsByRequest) {
+            request = metricsByRequest.computeIfAbsent(metric.getTraceId(), RequestPerMetrics::new);
+        }
+        request.addMetric(metric);
 
-        String key = metric.getClassName() + "." + metric.getMethodName();
-        metricsByMethod.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>()).add(metric);
+        // calledBy == null = 최상위. 저장 순서가 leaf → root 이므로 이 시점에 자식이 전부 들어와 있다.
+        if (metric.getCalledBy() == null) {
+            request.calculate();
+        }
     }
 
     public List<RequestPerMetrics> getAll() {
-        return metricsByRequest.values().stream().toList();
+        synchronized (metricsByRequest) {
+            return List.copyOf(metricsByRequest.values());
+        }
     }
 
-    /**
-     * 최근 N개 메트릭 조회
-     */
-//    public List<PerformanceMetric> getRecent(int count) {
-//        int size = metrics.size();
-//        if (size == 0) {
-//            return Collections.emptyList();
-//        }
-//        int fromIndex = Math.max(0, size - count);
-//        return new ArrayList<>(metrics.subList(fromIndex, size));
-//    }
-//
-//    /**
-//     * 특정 메서드의 메트릭 조회
-//     */
-//    public List<PerformanceMetric> getByMethod(String className, String methodName) {
-//        String key = className + "." + methodName;
-//        return new ArrayList<>(metricsByMethod.getOrDefault(key, Collections.emptyList()));
-//    }
-//
-//    /**
-//     * 계층별 메트릭 조회
-//     */
-//    public List<PerformanceMetric> getByLayer(String layer) {
-//        return metrics.stream()
-//                .filter(m -> layer.equals(m.getLayer()))
-//                .collect(Collectors.toList());
-//    }
-//
-//    /**
-//     * 계층별 평균 실행 시간
-//     */
-//    public Map<String, Double> getAverageByLayer() {
-//        if (metrics.isEmpty()) {
-//            return Map.of(
-//                    "CONTROLLER", 0.0,
-//                    "SERVICE", 0.0,
-//                    "REPOSITORY", 0.0
-//            );
-//        }
-//
-//        Map<String, Double> averages = metrics.stream()
-//                .collect(Collectors.groupingBy(
-//                        PerformanceMetric::getLayer,
-//                        Collectors.averagingLong(PerformanceMetric::getExecutionTime)
-//                ));
-//
-//        // 없는 계층은 0으로
-//        averages.putIfAbsent("CONTROLLER", 0.0);
-//        averages.putIfAbsent("SERVICE", 0.0);
-//        averages.putIfAbsent("REPOSITORY", 0.0);
-//
-//        return averages;
-//    }
-//
-//    /**
-//     * 메서드별 평균 실행 시간
-//     */
-//    public Map<String, Double> getAverageByMethod() {
-//        if (metrics.isEmpty()) {
-//            return Collections.emptyMap();
-//        }
-//
-//        return metrics.stream()
-//                .collect(Collectors.groupingBy(
-//                        m -> m.getClassName() + "." + m.getMethodName(),
-//                        Collectors.averagingLong(PerformanceMetric::getExecutionTime)
-//                ));
-//    }
-//
-//    /**
-//     * 가장 느린 메서드 Top N
-//     */
-//    public List<PerformanceMetric> getSlowestMethods(int count) {
-//        return metrics.stream()
-//                .sorted(Comparator.comparingLong(PerformanceMetric::getExecutionTime).reversed())
-//                .limit(count)
-//                .collect(Collectors.toList());
-//    }
-//
-//    /**
-//     * 전체 메트릭 개수
-//     */
-//    public int getCount() {
-//        return metrics.size();
-//    }
-//
-    /**
-     * 모든 메트릭 초기화
-     */
     public void clear() {
-        metricsByRequest.clear();
-        metricsByMethod.clear();
+        synchronized (metricsByRequest) {
+            metricsByRequest.clear();
+        }
     }
 }

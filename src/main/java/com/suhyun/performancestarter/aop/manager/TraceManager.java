@@ -15,7 +15,8 @@ public class TraceManager {
         return TraceRepository.getTrace();
     }
 
-    public void end(){
-       TraceRepository.endTrace();
+    /** @return 추적이 완전히 끝났는지 (스택이 비었는지). 쿼리 상태 정리 트리거로 쓴다. */
+    public boolean end(){
+       return TraceRepository.endTrace();
     }
 }
