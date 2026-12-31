@@ -98,6 +98,9 @@ tasks.register('leakLab', JavaExec) {
         languageVersion = JavaLanguageVersion.of(17)
     }
 
+    // 실험용 설정(application-lab.properties)은 이 태스크로 띄울 때만 적용한다
+    args = ['--spring.profiles.active=lab']
+
     jvmArgs = [
             '-Xmx256m',                                          // 빨리 터뜨리려고 힙을 조인다
             '-XX:+HeapDumpOnOutOfMemoryError',                   // OOM 시 자동 덤프

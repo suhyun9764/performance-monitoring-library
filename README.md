@@ -265,8 +265,24 @@ public class PostService {
 ### 메모리 사용
 
 - 요청당 메트릭 데이터: 약 1-2KB
-- ThreadLocal 사용으로 Thread Pool 환경에서도 안전
-- 자동 `remove()` 처리로 메모리 누수 방지
+- 요청별 상태는 ThreadLocal 에 두고, 호출이 끝나면 `finally` 에서 `remove()` (예외로 끝난 호출 포함)
+- 메트릭 저장소는 최근 N건만 보관 (`performance.monitoring.max-requests`, 기본 500)
+
+### 메모리 누수 수정 기록
+
+1.0.0 에는 예외로 끝난 호출에서 정리 코드가 실행되지 않아 ThreadLocal 에 상태가 쌓이는 결함이 있었다.
+재현 조건(힙 256MB, 톰캣 워커 1개, 요청당 쿼리 901개)에서 약 400건째에 OOM 이 났다.
+
+| 누적 요청 (Full GC 직후 힙) | 0건 | 100건 | 200건 | 300건 | 400건 |
+|---|---|---|---|---|---|
+| 수정 전 | 31MB | 54MB | 144MB | 243MB | OOM |
+| 수정 후 | 31MB | 32MB | 32MB | 32MB | 32MB |
+
+수정 후에는 같은 조건에서 2,000건까지 OOM 이 발생하지 않았다.
+
+- 원인과 힙 덤프 분석: [`TROUBLESHOOTING.md`](./TROUBLESHOOTING.md)
+- 회귀 테스트: `PerformanceAspectCleanupTest` (수정 전 코드에서는 4건 모두 실패)
+- 재현: `./gradlew leakLab` 으로 띄운 뒤 `./lab/hammer.sh leak 400 25` (MySQL 필요, 설정은 `application-lab.properties`)
 
 ### 성능 영향
 
